@@ -1,0 +1,9 @@
+{
+  "name": "meridian-city-multiplayer",
+  "version": "1.0.0",
+  "description": "Server-authoritative room and sync server for Meridian City",
+  "main": "server.js",
+  "scripts": { "start": "node server.js" },
+  "engines": { "node": ">=18" },
+  "license": "UNLICENSED"
+}
