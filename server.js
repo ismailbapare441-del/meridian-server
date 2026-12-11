@@ -2,6 +2,7 @@
    Server-authoritative for rooms, owner powers, kicks, start, seats, chat and rate limits.
    Run:  node server.js    (PORT env var, default 8080) */
 'use strict';
+const ShopSim = require('./shopsim.js');
 const http = require('http');
 const crypto = require('crypto');
 const PORT = process.env.PORT || 8080;
@@ -66,6 +67,7 @@ function roomState(r) {
 }
 function bcast(r, obj, exceptId) { for (const id of r.members) if (id !== exceptId) send(players.get(id), obj); }
 function pushRoom(r) { const st = roomState(r); for (const id of r.members) send(players.get(id), st); }
+function shopSnap(r, only) { if (!r.shop) return; const o = { t: 'shop', shop: ShopSim.pub(r.shop, Date.now()) }; if (only) send(only, o); else for (const id of r.members) send(players.get(id), o); }
 function freeSlot(r) { const used = new Set(r.members.map(id => players.get(id).slot)); for (let i = 0; i < MAX_PLAYERS; i++) if (!used.has(i)) return i; return -1; }
 function clearSeats(r, pid) {
   for (const vid in r.vehs) {
@@ -97,6 +99,7 @@ function joinRoom(p, r) {
   p.slot = freeSlot(r); p.room = r.code; r.members.push(p.pid); p.state = null;
   pushRoom(r);
   if (r.started) send(p, { t: 'start' });
+  shopSnap(r, p);
   return true;
 }
 function rate(p, key, max, per) {
@@ -121,7 +124,7 @@ function onMessage(c, raw) {
     const r = p.room ? rooms.get(p.room) : null;
     if (p.room && !r) p.room = null;
     c.send({ t: 'welcome', pid, fid: fidOf(pid), resume: r ? r.code : null });
-    if (r) { pushRoom(r); if (r.started) c.send({ t: 'start' }); for (const id of r.members) { const q = players.get(id); if (q !== p && q.state) c.send({ t: 's', id, p: q.state.p, v: q.state.v }); } for (const vid in r.vehs) c.send({ t: 'seat', vid, seats: r.vehs[vid].seats }); }
+    if (r) { pushRoom(r); if (r.started) c.send({ t: 'start' }); for (const id of r.members) { const q = players.get(id); if (q !== p && q.state) c.send({ t: 's', id, p: q.state.p, v: q.state.v }); } for (const vid in r.vehs) c.send({ t: 'seat', vid, seats: r.vehs[vid].seats }); shopSnap(r, p); }
     return;
   }
   if (!p) return;
@@ -169,7 +172,7 @@ function onMessage(c, raw) {
     case 's': {
       if (!r || !rate(p, 's', 25, 1000)) break;
       const q = m.p || {};
-      const st = { x: num(q.x, -4000, 4000, 0), y: num(q.y, -50, 500, 0), z: num(q.z, -4000, 4000, 0), yw: num(q.yw, -10, 10, 0), md: q.md === 'car' || q.md === 'pass' ? q.md : 'foot', an: num(q.an | 0, 0, 5, 0), sp: num(q.sp, 0, 120, 0), vid: typeof q.vid === 'string' ? clean(q.vid, 40) : null, sx: num(q.sx | 0, 0, 3, 0) };
+      const st = { x: num(q.x, -4000, 4000, 0), y: num(q.y, -50, 500, 0), z: num(q.z, -4000, 4000, 0), yw: num(q.yw, -10, 10, 0), ch: num(q.ch | 0, 0, 11, 0), md: q.md === 'car' || q.md === 'pass' ? q.md : 'foot', an: num(q.an | 0, 0, 5, 0), sp: num(q.sp, 0, 120, 0), vid: typeof q.vid === 'string' ? clean(q.vid, 40) : null, sx: num(q.sx | 0, 0, 3, 0) };
       const vs = [];
       if (Array.isArray(m.v)) for (const v of m.v.slice(0, 12)) {
         const i = num(v.i | 0, 0, 40, 0), vid = p.pid + ':' + i, ty = ['sport', 'suv', 'pickup', 'sedan', 'hyper', 'moto'].includes(v.ty) ? v.ty : 'sedan';
@@ -192,6 +195,28 @@ function onMessage(c, raw) {
       clearSeats(r, p.pid); reg.seats[seat] = p.pid; bcast(r, { t: 'seat', vid, seats: reg.seats }); send(p, { t: 'boarded', vid, seat }); break;
     }
     case 'unboard': if (r) clearSeats(r, p.pid); break;
+    case 'shop': {
+      if (!r || !rate(p, 'sh', 20, 1000)) break;
+      const op = String(m.op || '');
+      if (op === 'load') { if (!r.shop) { const s = ShopSim.norm(m.shop); if (s.owned && s.owners.some(o => o.pid === p.pid)) { r.shop = s; shopSnap(r); } } break; }
+      if (!r.shop) r.shop = ShopSim.newShop();
+      if (op === 'propose') {
+        if (r.shop.owned) { send(p, { t: 'shopres', op, ok: false, msg: 'দোকান আগেই কেনা হয়ে গেছে' }); break; }
+        if (r.members.length < 2) { send(p, { t: 'shopres', op, ok: false, msg: 'ঘরে আর কেউ নেই' }); break; }
+        r.prop = { from: p.pid, t: Date.now() }; bcast(r, { t: 'shopprop', from: p.pid, name: p.name }, p.pid);
+        send(p, { t: 'shopres', op, ok: true, msg: 'বন্ধুকে প্রস্তাব পাঠানো হয়েছে' }); break;
+      }
+      if (op === 'accept') {
+        const pr = r.prop, f = pr && players.get(pr.from);
+        if (!pr || Date.now() - pr.t > 120000 || pr.from === p.pid || !f || r.shop.owned || !r.members.includes(pr.from)) { send(p, { t: 'shopres', op, ok: false, msg: 'প্রস্তাবের সময় শেষ' }); break; }
+        r.prop = null; r.shop.owned = true; r.shop.owners = [{ pid: f.pid, name: f.name }, { pid: p.pid, name: p.name }];
+        const res = { t: 'shopres', op: 'buy', ok: true, cost: ShopSim.PRICE / 2, msg: 'দুজনে মিলে দোকান কিনেছেন, প্রত্যেকের ভাগ ' + ShopSim.PRICE / 2 };
+        send(f, res); send(p, res); shopSnap(r); break;
+      }
+      if (op === 'decline') { if (r.prop) { const f = players.get(r.prop.from); r.prop = null; send(f, { t: 'shopres', op, ok: false, msg: 'বন্ধু প্রস্তাবে রাজি হয়নি' }); } break; }
+      const res = ShopSim.apply(r.shop, op, m, { pid: p.pid, name: p.name });
+      send(p, Object.assign({ t: 'shopres', op }, res)); if (res.ok) shopSnap(r); break;
+    }
   }
 }
 
@@ -220,5 +245,7 @@ setInterval(() => {
   for (const p of players.values()) if (p.conn) { if (!p.conn.alive) { p.conn.close(); continue; } p.conn.alive = false; p.conn.ping(); }
   for (const [id, p] of players) if (!p.online && !p.room && Date.now() - (p.lastSeen || 0) > 600000) players.delete(id);
 }, 20000);
+setInterval(() => { for (const r of rooms.values()) if (r.shop && r.shop.owned && ShopSim.tick(r.shop, Date.now(), Math.random)) shopSnap(r); }, 1000);
+setInterval(() => { for (const r of rooms.values()) if (r.shop && r.shop.owned) shopSnap(r); }, 10000);
 if (require.main === module) server.listen(PORT, () => console.log('Meridian City multiplayer server on port ' + PORT));
 module.exports = { server, rooms, players };
