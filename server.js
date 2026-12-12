@@ -179,9 +179,8 @@ function onMessage(c, raw) {
         const seatsN = (ty === 'moto' || ty === 'sport' || ty === 'hyper') ? 2 : 4;
         let reg = r.vehs[vid]; if (!reg) reg = r.vehs[vid] = { owner: p.pid, type: ty, seats: new Array(seatsN).fill(null), drv: false };
         const d = !!v.d;
-        if (reg.drv && !d && reg.seats.some(x => x)) { reg.seats.fill(null); bcast(r, { t: 'eject', vid }); bcast(r, { t: 'seat', vid, seats: reg.seats }); }
         reg.drv = d;
-        vs.push({ i, ty, c: num(v.c | 0, 0, 0xffffff, 0), x: num(v.x, -4000, 4000, 0), y: num(v.y, -50, 500, 0), z: num(v.z, -4000, 4000, 0), yw: num(v.yw, -10, 10, 0), vf: num(v.vf, -120, 120, 0), st: num(v.st, -1, 1, 0), lt: v.lt ? 1 : 0, d: d ? 1 : 0, br: v.br ? 1 : 0 });
+        vs.push({ i, ty, c: num(v.c | 0, 0, 0xffffff, 0), x: num(v.x, -4000, 4000, 0), y: num(v.y, -50, 500, 0), z: num(v.z, -4000, 4000, 0), yw: num(v.yw, -10, 10, 0), vf: num(v.vf, -120, 120, 0), st: num(v.st, -1, 1, 0), lt: v.lt ? 1 : 0, d: d ? 1 : 0, br: v.br ? 1 : 0, o: typeof v.o === 'string' ? clean(v.o, 40) : '' });
       }
       if (st.md === 'pass' && st.vid) { const reg = r.vehs[st.vid]; if (!reg || reg.seats[st.sx] !== p.pid) st.md = 'foot'; }
       p.state = { p: st, v: vs };
@@ -193,6 +192,26 @@ function onMessage(c, raw) {
       const ow = reg ? players.get(reg.owner) : null;
       if (!reg || !ow || !ow.online || reg.owner === p.pid || seat < 1 || seat >= reg.seats.length || reg.seats[seat]) { send(p, { t: 'err', m: 'noseat' }); break; }
       clearSeats(r, p.pid); reg.seats[seat] = p.pid; bcast(r, { t: 'seat', vid, seats: reg.seats }); send(p, { t: 'boarded', vid, seat }); break;
+    }
+    case 'take': {
+      if (!r) break;
+      const vid = clean(m.vid, 40), reg = r.vehs[vid];
+      const ow = reg ? players.get(reg.owner) : null;
+      if (!reg || !ow || !ow.online || reg.owner === p.pid || reg.drv) { send(p, { t: 'err', m: 'noseat' }); break; }
+      let out = false;
+      for (let i = 0; i < reg.seats.length; i++) { const sp = reg.seats[i]; if (sp && sp !== p.pid) { reg.seats[i] = null; out = true; } }
+      for (const k in r.vehs) { const q = r.vehs[k]; for (let i = 0; i < q.seats.length; i++) if (q.seats[i] === p.pid) { q.seats[i] = null; bcast(r, { t: 'seat', vid: k, seats: q.seats }); } }
+      if (out) bcast(r, { t: 'eject', vid }, p.pid);
+      delete r.vehs[vid];
+      bcast(r, { t: 'vgone', vid }, p.pid);
+      send(ow, { t: 'lend', vid }); send(p, { t: 'taken', vid }); break;
+    }
+    case 'xfer': {
+      if (!r || !rate(p, 'xf', 6, 3000)) break;
+      const to = players.get(String(m.to || '')), amt = Math.floor(+m.amt);
+      if (!to || !to.online || to === p || !r.members.includes(to.pid) || !(amt >= 1 && amt <= 100000)) { send(p, { t: 'err', m: 'xfer' }); break; }
+      send(to, { t: 'xfer', from: p.pid, name: p.name, amt });
+      send(p, { t: 'xferok', to: to.pid, name: to.name, amt }); break;
     }
     case 'unboard': if (r) clearSeats(r, p.pid); break;
     case 'shop': {
