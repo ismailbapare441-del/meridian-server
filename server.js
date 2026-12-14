@@ -158,6 +158,11 @@ function onMessage(c, raw) {
       const text = clean(m.text, 200); if (!text) break;
       bcast(r, { t: 'chat', id: p.pid, name: p.name, text }); break;
     }
+    case 'rel': {
+      if (!r || !rate(p, 'rel', 30, 1000)) break;
+      const d = m.d && typeof m.d === 'object' ? m.d : null; if (!d || JSON.stringify(d).length > 300) break;
+      bcast(r, { t: 'rel', k: 'sp', id: p.pid, d }, p.pid); break;
+    }
     case 'presence': {
       const out = {}; const f = Array.isArray(m.fids) ? m.fids.slice(0, 50) : [];
       for (const fid of f) { const q = [...players.values()].find(z => fidOf(z.pid) === String(fid).toUpperCase()); if (q) out[fid] = { name: q.name, online: q.online, inRoom: q.room && rooms.has(q.room) ? !rooms.get(q.room).private : false }; }

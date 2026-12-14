@@ -2,17 +2,22 @@
 const ShopSim=(function(){
   const CAT={water:[15,0],juice:[35,0],cola:[30,0],energy:[60,0],choco:[40,0],chips:[25,0],biscuit:[20,0],chocolate:[35,0],nuts:[45,0],cake:[40,0],
     bread:[30,0],milk:[55,1],egg:[30,0],noodles:[25,0],cheese:[70,1],icecream:[45,1],pizza:[160,1],nugget:[90,1],kebab:[110,1],
-    banana:[20,0],apple:[30,0],orange:[25,0],mango:[50,0],cucumber:[15,0],soap:[25,0],paste:[40,0],tissue:[20,0],wash:[90,0]};
+    banana:[20,0],apple:[30,0],orange:[25,0],mango:[50,0],cucumber:[15,0],soap:[25,0],paste:[40,0],tissue:[20,0],wash:[90,0],shampoo:[70,0]};
+  const NAMES=['রাহিম','করিম','সুমি','নাদিয়া','হাসান','মিতা','রফিক','তানিয়া','জামাল','শিউলি','ফারুক','রুবিনা'];
+  const DEF_NAME='আমাদের দোকান',MAXLOG=30;
+  const cleanName=v=>String(v==null?'':v).replace(/[<>&"'`]/g,'').trim().slice(0,20);
   const COLD={drinks:1,frozen:1};
   for(const id of ['water','juice','cola','energy','choco','icecream','pizza','nugget','kebab'])CAT[id][1]=1;
   const LOCS=['s0','s1','s2','s3','fr'],CAP=40,PRICE=1000,MAXC=5;
   const sum=o=>{let n=0;for(const k in o)n+=o[k];return n;};
   const wholesale=id=>Math.round(CAT[id][0]*.6);
-  function newShop(){return{owned:false,owners:[],till:0,sales:0,back:{},deliv:{},loc:{s0:{},s1:{},s2:{},s3:{},fr:{}},cust:[],nid:1,nextC:0};}
+  function newShop(){return{name:DEF_NAME,log:[],owned:false,owners:[],till:0,sales:0,back:{},deliv:{},loc:{s0:{},s1:{},s2:{},s3:{},fr:{}},cust:[],nid:1,nextC:0};}
   const int=(v,a,b)=>{v=Math.floor(+v);return v>=a?(v<=b?v:b):a;};
   function cleanMap(o,cap){const r={};if(o&&typeof o==='object'){let t=0;for(const id in o){if(!CAT[id])continue;const n=int(o[id],0,999);if(!n)continue;const k=Math.min(n,cap-t);if(k<=0)break;r[id]=k;t+=k;}}return r;}
   function norm(s){
     const d=newShop();if(!s||typeof s!=='object')return d;
+    d.name=cleanName(s.name)||DEF_NAME;
+    if(Array.isArray(s.log))d.log=s.log.slice(0,MAXLOG).map(e=>({t:int(e&&e.t,0,9e15),who:cleanName(e&&e.who)||'?',total:int(e&&e.total,0,10000000),items:(Array.isArray(e&&e.items)?e.items:[]).slice(0,8).map(x=>[String(x&&x[0]||'').slice(0,20),int(x&&x[1],1,999)]).filter(x=>CAT[x[0]])}));
     d.owned=!!s.owned;d.till=int(s.till,0,10000000);d.sales=int(s.sales,0,10000000);
     if(Array.isArray(s.owners))d.owners=s.owners.slice(0,10).map(o=>({pid:String(o&&o.pid||'').slice(0,40),name:String(o&&o.name||'').replace(/[<>&"'`]/g,'').slice(0,16)})).filter(o=>o.pid);
     d.back=cleanMap(s.back,2000);d.deliv=cleanMap(s.deliv,200);
@@ -29,6 +34,7 @@ const ShopSim=(function(){
     }
     if(!isOwner(s,who.pid))return{ok:false,msg:'এটা আপনার দোকান নয়'};
     const id=String(a.id||''),n=int(a.n,1,999);
+    if(op==='rename'){const nm=cleanName(a.name);if(!nm)return{ok:false,msg:'নাম লিখুন'};s.name=nm;return{ok:true,msg:'দোকানের নাম বদলে "'+nm+'" হয়েছে'};}
     if(op==='order'){
       if(!CAT[id])return{ok:false,msg:'ভুল জিনিস'};
       const k=Math.min(n,50);if(sum(s.deliv)+k>200)return{ok:false,msg:'সামনে অনেক মাল জমে আছে, আগে ভেতরে তুলুন'};
@@ -74,7 +80,7 @@ const ShopSim=(function(){
   }
   function tick(s,now,rnd){
     if(!s.owned)return false;let ch=false;
-    for(const c of s.cust)if(!c.paid&&now>=c.t0+c.pay*1000){c.paid=true;s.till+=c.total;s.sales++;ch=true;}
+    for(const c of s.cust)if(!c.paid&&now>=c.t0+c.pay*1000){c.paid=true;s.till+=c.total;s.sales++;ch=true;s.log.unshift({t:now,who:NAMES[c.look%NAMES.length],total:c.total,items:c.items.map(e=>[e.id,e.n])});if(s.log.length>MAXLOG)s.log.length=MAXLOG;}
     const n0=s.cust.length;s.cust=s.cust.filter(c=>now<c.t0+c.end*1000);if(s.cust.length!==n0)ch=true;
     if(now>=s.nextC&&s.cust.length<MAXC){const c=spawn(s,now,rnd);if(c){s.nextC=now+(9+rnd()*14)*1000;s.cust.push(c);ch=true;}}
     return ch;
