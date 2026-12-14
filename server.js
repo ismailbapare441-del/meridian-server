@@ -177,7 +177,7 @@ function onMessage(c, raw) {
     case 's': {
       if (!r || !rate(p, 's', 25, 1000)) break;
       const q = m.p || {};
-      const st = { x: num(q.x, -4000, 4000, 0), y: num(q.y, -50, 500, 0), z: num(q.z, -4000, 4000, 0), yw: num(q.yw, -10, 10, 0), ch: num(q.ch | 0, 0, 11, 0), md: q.md === 'car' || q.md === 'pass' ? q.md : 'foot', an: num(q.an | 0, 0, 5, 0), sp: num(q.sp, 0, 120, 0), vid: typeof q.vid === 'string' ? clean(q.vid, 40) : null, sx: num(q.sx | 0, 0, 3, 0) };
+      const st = { x: num(q.x, -4000, 4000, 0), y: num(q.y, -50, 500, 0), z: num(q.z, -4000, 4000, 0), yw: num(q.yw, -10, 10, 0), ch: num(q.ch | 0, 0, 11, 0), md: q.md === 'car' || q.md === 'pass' ? q.md : 'foot', an: num(q.an | 0, 0, 9, 0), sp: num(q.sp, 0, 120, 0), vid: typeof q.vid === 'string' ? clean(q.vid, 40) : null, sx: num(q.sx | 0, 0, 3, 0) };
       const vs = [];
       if (Array.isArray(m.v)) for (const v of m.v.slice(0, 12)) {
         const i = num(v.i | 0, 0, 40, 0), vid = p.pid + ':' + i, ty = ['sport', 'suv', 'pickup', 'sedan', 'hyper', 'moto'].includes(v.ty) ? v.ty : 'sedan';
@@ -185,7 +185,7 @@ function onMessage(c, raw) {
         let reg = r.vehs[vid]; if (!reg) reg = r.vehs[vid] = { owner: p.pid, type: ty, seats: new Array(seatsN).fill(null), drv: false };
         const d = !!v.d;
         reg.drv = d;
-        vs.push({ i, ty, c: num(v.c | 0, 0, 0xffffff, 0), x: num(v.x, -4000, 4000, 0), y: num(v.y, -50, 500, 0), z: num(v.z, -4000, 4000, 0), yw: num(v.yw, -10, 10, 0), vf: num(v.vf, -120, 120, 0), st: num(v.st, -1, 1, 0), lt: v.lt ? 1 : 0, d: d ? 1 : 0, br: v.br ? 1 : 0, o: typeof v.o === 'string' ? clean(v.o, 40) : '' });
+        vs.push({ i, ty, c: num(v.c | 0, 0, 0xffffff, 0), x: num(v.x, -4000, 4000, 0), y: num(v.y, -50, 500, 0), z: num(v.z, -4000, 4000, 0), yw: num(v.yw, -10, 10, 0), vf: num(v.vf, -120, 120, 0), st: num(v.st, -1, 1, 0), lt: v.lt ? 1 : 0, d: d ? 1 : 0, br: v.br ? 1 : 0, th: num(v.th, -1, 1, 0), ts: num(v.ts, 0, 1e13, 0), o: typeof v.o === 'string' ? clean(v.o, 40) : '' });
       }
       if (st.md === 'pass' && st.vid) { const reg = r.vehs[st.vid]; if (!reg || reg.seats[st.sx] !== p.pid) st.md = 'foot'; }
       p.state = { p: st, v: vs };
