@@ -245,7 +245,34 @@ function onMessage(c, raw) {
 }
 
 /* ---------- http + websocket plumbing ---------- */
+/* ---------- PS-1 link: the PS-1 app and the game are two separate apps on one phone, so they meet here, keyed by the phone's public IP ---------- */
+const ps1 = new Map(); // ip -> { until (0 = this session only), plan, t }
+const PS1_TTL = 6 * 3600 * 1000;
+function clientIp(req) {
+  const f = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
+  return (f || (req.socket && req.socket.remoteAddress) || '?').replace(/^::ffff:/, '');
+}
+function ps1Live(e, now) { return !!e && (e.until ? now < e.until : now - e.t < PS1_TTL); }
+function ps1Handle(req, res, url) {
+  const now = Date.now(), ip = clientIp(req), q = url.searchParams, e = ps1.get(ip);
+  const send = o => { res.writeHead(200, { 'content-type': 'application/json', 'access-control-allow-origin': '*', 'cache-control': 'no-store' }); res.end(JSON.stringify(o)); };
+  if (url.pathname === '/ps1/connect') {
+    const until = Math.max(0, Math.min(4102444800000, +q.get('until') || 0));
+    ps1.set(ip, { until: until > now ? until : 0, plan: String(q.get('plan') || '').slice(0, 12), t: now });
+    return send({ ok: true, connected: true });
+  }
+  if (url.pathname === '/ps1/status') {
+    if (e && ps1Live(e, now)) { e.t = now; return send({ ok: true, connected: true, plan: e.plan, until: e.until }); }
+    if (e) ps1.delete(ip);
+    return send({ ok: true, connected: false });
+  }
+  if (url.pathname === '/ps1/leave') { if (e && !e.until) ps1.delete(ip); return send({ ok: true }); }
+  if (url.pathname === '/ps1/off') { ps1.delete(ip); return send({ ok: true }); }
+  return send({ ok: true, ping: true });
+}
+setInterval(() => { const n = Date.now(); for (const [k, e] of ps1) if (!ps1Live(e, n)) ps1.delete(k); }, 600000);
 const server = http.createServer((req, res) => {
+  if (req.url.indexOf('/ps1/') === 0) { try { return ps1Handle(req, res, new URL(req.url, 'http://x')); } catch (_) { res.writeHead(400); return res.end(); } }
   res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8', 'access-control-allow-origin': '*' });
   res.end('Meridian City multiplayer server OK. rooms=' + rooms.size + ' players=' + [...players.values()].filter(p => p.online).length + '\n');
 });
